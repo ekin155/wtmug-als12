@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFC Yoklama</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1976d2">
+<style>
+  :root { --pri:#1976d2; --ok:#2e7d32; --err:#c62828; --bg:#f4f6fa; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color:#1a1a1a; padding-bottom: 72px; }
+  header { background: var(--pri); color:#fff; padding:14px 16px; font-size:1.15rem;
+           font-weight:600; position:sticky; top:0; z-index:10; }
+  main { padding: 16px; max-width: 640px; margin: 0 auto; }
+  .card { background:#fff; border-radius:12px; padding:16px; margin-bottom:14px;
+          box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  label { display:block; font-size:.85rem; color:#555; margin:10px 0 4px; }
+  input, select, button { width:100%; padding:11px 12px; font-size:1rem; border-radius:8px;
+                          border:1px solid #cfd6e0; background:#fff; font-family:inherit; }
+  input:focus, select:focus { outline:2px solid var(--pri); border-color:var(--pri); }
+  button { background: var(--pri); color:#fff; border:none; font-weight:600; cursor:pointer;
+           margin-top:12px; transition: opacity .15s; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.secondary { background:#e3e8ef; color:#1a1a1a; }
+  button.danger    { background: var(--err); }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row > * { flex:1; }
+  .row > button { margin-top:0; flex:0 0 auto; padding:11px 14px; width:auto; }
+  .list-item { display:flex; align-items:center; justify-content:space-between;
+               padding:10px 12px; border:1px solid #e3e8ef; border-radius:8px; margin-top:8px;
+               background:#fff; gap:8px; }
+  .list-item .name { font-weight:500; }
+  .list-item small { color:#777; display:block; font-size:.78rem; margin-top:2px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.75rem;
+           font-weight:600; background:#e8f5e9; color:var(--ok); }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff;
+        border-top:1px solid #e3e8ef; padding:6px 0; z-index:20; }
+  nav button { background:none; color:#666; border:none; margin:0; padding:8px 4px;
+               border-radius:0; font-size:.78rem; display:flex; flex-direction:column;
+               align-items:center; gap:2px; }
+  nav button.active { color: var(--pri); }
+  nav button .ico { font-size:1.25rem; }
+  .hidden { display:none !important; }
+  #toast { position:fixed; top:16px; left:50%; transform:translateX(-50%);
+           background:#333; color:#fff; padding:10px 18px; border-radius:999px;
+           font-size:.9rem; z-index:99; opacity:0; transition: opacity .3s; pointer-events:none;
+           max-width: 90%; text-align:center; }
+  #toast.show { opacity:1; }
+  .scan-status { text-align:center; padding:20px; border:2px dashed var(--pri);
+                 border-radius:12px; margin-top:12px; background:#eef4fb; }
+  .scan-status .pulse { font-size:2rem; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:.4;} 50%{opacity:1;} }
+  .empty { text-align:center; color:#888; padding:18px; font-size:.9rem; }
+  #modalKimlik { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:50;
+                 display:flex; align-items:center; justify-content:center; padding:16px; }
+</style>
+</head>
+<body>
+
+<header>NFC Yoklama</header>
+
+<main>
+  <section id="page-yoklama">
+    <div class="card">
+      <h2>Yoklama Al</h2>
+      <label for="selDers">Ders</label>
+      <select id="selDers"></select>
+      <label for="selHafta">Hafta</label>
+      <select id="selHafta"></select>
+      <button id="btnYoklama">📡 Yoklama Al</button>
+      <div id="scanStatus" class="scan-status hidden">
+        <div class="pulse">📶</div>
+        <div>NFC okutun…</div>
+        <button id="btnDurdur" class="secondary" style="margin-top:14px;">Durdur</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Yoklama Listesi <span id="sayac" class="badge">0</span></h2>
+      <div id="listeYoklama"></div>
+    </div>
+  </section>
+
+  <section id="page-ayarlar" class="hidden">
+    <div class="card">
+      <h2>Ders Yönetimi</h2>
+      <div id="dersListesi"></div>
+      <div class="row" style="margin-top:14px;">
+        <input id="yeniDers" placeholder="Yeni ders adı">
+        <button id="btnDersEkle">Ekle</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button id="nav-yoklama" class="active"><span class="ico">📋</span>Yoklama</button>
+  <button id="nav-ayarlar"><span class="ico">⚙️</span>Ayarlar</button>
+</nav>
+
+<div id="toast"></div>
+
+<div id="modalKimlik" class="hidden">
+  <div class="card" style="width:100%; max-width:420px; margin:0;">
+    <h2>🆕 Kimlik Tanıtma</h2>
+    <p style="color:#666; font-size:.9rem; margin-top:0;">
+      Kart bu derse kayıtlı değil. Lütfen öğrenci bilgilerini girin.
+    </p>
+    <label for="kidUid">Kart UID</label>
+    <input id="kidUid" readonly style="background:#f0f2f5;">
+    <label for="kidNo">Okul No</label>
+    <input id="kidNo" placeholder="örn. 1234" inputmode="numeric">
+    <label for="kidAd">Ad</label>
+    <input id="kidAd" placeholder="Adı">
+    <label for="kidSoyad">Soyad</label>
+    <input id="kidSoyad" placeholder="Soyadı">
+    <div class="row" style="margin-top:16px;">
+      <button id="btnKimlikIptal" class="secondary">İptal</button>
+      <button id="btnKimlikKaydet">Kaydet &amp; Geldi</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ===================== VERİ ===================== */
+  const LS = {
+    dersler: 'nfc.dersler',
+    yoklama: 'nfc.yoklama',
+    ogrenci: 'nfc.ogrenci'
+  };
+  const load = (k, def) => {
+    try { const v = JSON.parse(localStorage.getItem(k)); return v ?? def; }
+    catch { return def; }
+  };
+  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+  let dersler = load(LS.dersler, null);
+  let yoklama = load(LS.yoklama, {});
+  let ogrenci = load(LS.ogrenci, {});
+
+  if (!Array.isArray(dersler) || dersler.length === 0) {
+    dersler = Array.from({ length: 5 }, (_, i) => ({ id: 'd' + (i + 1), ad: 'Ders ' + (i + 1) }));
+    save(LS.dersler, dersler);
+  }
+  const persist = () => {
+    save(LS.dersler, dersler);
+    save(LS.yoklama, yoklama);
+    save(LS.ogrenci, ogrenci);
+  };
+
+  /* ===================== YARDIMCI ===================== */
+  const $ = id => document.getElementById(id);
+  const escapeAttr = s => String(s).replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const uidHex = uid => Array.from(uid, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  /* ===================== SEKME ===================== */
+  function switchTab(name) {
+    ['yoklama', 'ayarlar'].forEach(n => {
+      $('page-' + n).classList.toggle('hidden', n !== name);
+      $('nav-' + n).classList.toggle('active', n === name);
+    });
+    if (name === 'ayarlar') renderDersListesi();
+    if (name === 'yoklama') renderYoklamaListesi();
+  }
+
+  /* ===================== DERS ===================== */
+  function renderDersSecenekleri() {
+    const sel = $('selDers');
+    const once = sel.value;
+    sel.innerHTML = '';
+    dersler.forEach(d => {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = d.ad;
+      sel.appendChild(o);
+    });
+    if (dersler.find(d => d.id === once)) sel.value = once;
+    else if (dersler.length) sel.value = dersler[0].id;
+  }
+
+  function renderDersListesi() {
+    const box = $('dersListesi');
+    box.innerHTML = '';
+    if (!dersler.length) {
+      box.innerHTML = '<div class="empty">Henüz ders yok.</div>';
+      return;
+    }
+    dersler.forEach(d => {
+      const div = document.createElement('div');
+      div.className = 'list-item';
+      div.innerHTML =
+        '<div style="flex:1;">' +
+          '<input data-id="' + d.id + '" value="' + escapeAttr(d.ad) + '" ' +
+                 'style="padding:8px 10px; border-radius:6px; font-size:.95rem;">' +
+        '</div>' +
+        '<button class="danger" data-sil="' + d.id + '" ' +
+                'style="width:auto; padding:8px 12px;">Sil</button>';
+      box.appendChild(div);
+    });
+    box.querySelectorAll('input[data-id]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const d = dersler.find(x => x.id === inp.dataset.id);
+        if (d) {
+          const yeni = inp.value.trim();
+          if (yeni) { d.ad = yeni; persist(); renderDersSecenekleri(); toast('Ders güncellendi'); }
+          else { inp.value = d.ad; }
+        }
+      });
+    });
+    box.querySelectorAll('button[data-sil]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.sil;
+        if (!confirm('Bu ders ve tüm yoklama kayıtları silinsin mi?')) return;
+        dersler = dersler.filter(x => x.id !== id);
+        delete yoklama[id];
+        delete ogrenci[id];
+        persist();
+        renderDersListesi();
+        renderDersSecenekleri();
+        renderYoklamaListesi();
+        toast('Ders silindi');
+      });
+    });
+  }
+
+  function dersEkle() {
+    const inp = $('yeniDers');
+    const ad = inp.value.trim();
+    if (!ad) return toast('Ders adı girin');
+    dersler.push({ id: 'd' + Date.now(), ad: ad });
+    inp.value = '';
+    persist();
+    renderDersListesi();
+    renderDersSecenekleri();
+    toast('Ders eklendi');
+  }
+
+  /* ===================== HAFTA ===================== */
+  function renderHaftalar() {
+    const sel = $('selHafta');
+    sel.innerHTML = '';
+    for (let i = 1; i <= 16; i++) {
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = i + '. Hafta';
+      sel.appendChild(o);
+    }
+    sel.value = '1';
+  }
+
+  /* ===================== YOKLAMA LİSTESİ ===================== */
+  function renderYoklamaListesi() {
+    const dersId = $('selDers').value;
+    const hafta = $('selHafta').value;
+    const box = $('listeYoklama');
+    box.innerHTML = '';
+    const kayit = (yoklama[dersId] && yoklama[dersId][hafta]) || {};
+    const arr = Object.entries(kayit);
+    $('sayac').textContent = arr.length;
+    if (!arr.length) {
+      box.innerHTML = '<div class="empty">Bu hafta için henüz yoklama yok.</div>';
+      return;
+    }
+    arr.sort((a, b) => a[1].ts - b[1].ts).forEach(([uid, v]) => {
+      const div = document.createElement('div');
+      div.className = 'list-item';
+      div.innerHTML =
+        '<div>' +
+          '<div class="name">' + escapeAttr(v.ad) + ' ' + escapeAttr(v.soyad) + '</div>' +
+          '<small>No: ' + escapeAttr(v.no) + ' • UID: ' + uid + '</small>' +
+        '</div>' +
+        '<span class="badge">Geldi</span>';
+      box.appendChild(div);
+    });
+  }
+
+  /* ===================== NFC ===================== */
+  let ndefReader = null;
+  let scanning = false;
+  let pendingCard = null;
+  let busy = false;
+
+  async function yoklamaBaslat() {
+    if (!('NDEFReader' in window)) {
+      alert('Bu cihaz/tarayıcı Web NFC desteklemiyor.\nAndroid Chrome (HTTPS) gerekir.');
+      return;
+    }
+    if (!dersler.length) return toast('Önce ayarlardan ders ekleyin');
+
+    const dersId = $('selDers').value;
+    const hafta = $('selHafta').value;
+    if (!yoklama[dersId]) yoklama[dersId] = {};
+    if (!yoklama[dersId][hafta]) yoklama[dersId][hafta] = {};
+    if (!ogrenci[dersId]) ogrenci[dersId] = {};
+
+    try {
+      ndefReader = new NDEFReader();
+      await ndefReader.scan();
+      scanning = true;
+      $('scanStatus').classList.remove('hidden');
+      $('btnYoklama').disabled = true;
+
+      ndefReader.onreadingerror = () => toast('Kart okunamadı, tekrar deneyin');
+      ndefReader.onreading = (event) => {
+        const uid = uidHex(event.serialNumber);
+        handleCard(uid, dersId, hafta);
+      };
+      toast('NFC tarama aktif');
+    } catch (err) {
+      console.error(err);
+      alert('NFC başlatılamadı: ' + err.message + '\n(HTTPS ve NFC izni gerekli)');
+    }
+  }
+
+  function yoklamaDurdur() {
+    scanning = false;
+    if (ndefReader) {
+      try { ndefReader.onreading = null; ndefReader.onreadingerror = null; } catch (e) {}
+    }
+    ndefReader = null;
+    $('scanStatus').classList.add('hidden');
+    $('btnYoklama').disabled = false;
+  }
+
+  function handleCard(uid, dersId, hafta) {
+    if (busy) return;
+    busy = true;
+    setTimeout(() => { busy = false; }, 1200);
+
+    if (!yoklama[dersId]) yoklama[dersId] = {};
+    if (!yoklama[dersId][hafta]) yoklama[dersId][hafta] = {};
+    if (!ogrenci[dersId]) ogrenci[dersId] = {};
+
+    const kayitli = ogrenci[dersId][uid];
+
+    if (kayitli) {
+      if (!yoklama[dersId][hafta][uid]) {
+        yoklama[dersId][hafta][uid] = {
+          no: kayitli.no, ad: kayitli.ad, soyad: kayitli.soyad, ts: Date.now()
+        };
+        persist();
+        renderYoklamaListesi();
+        toast(kayitli.ad + ' ' + kayitli.soyad + ' → Geldi ✅');
+      } else {
+        toast(kayitli.ad + ' ' + kayitli.soyad + ' zaten işaretli');
+      }
+    } else {
+      yoklamaDurdur();
+      openKimlikForm(uid, dersId, hafta);
+    }
+  }
+
+  /* ===================== KİMLİK FORMU ===================== */
+  function openKimlikForm(uid, dersId, hafta) {
+    pendingCard = { uid: uid, dersId: dersId, hafta: hafta };
+    $('kidUid').value = uid;
+    $('kidNo').value = '';
+    $('kidAd').value = '';
+    $('kidSoyad').value = '';
+    $('modalKimlik').classList.remove('hidden');
+    setTimeout(() => $('kidNo').focus(), 100);
+  }
+
+  function closeKimlikForm() {
+    $('modalKimlik').classList.add('hidden');
+    pendingCard = null;
+  }
+
+  /* ===================== OLAY BAĞLAMA ===================== */
+  function bind() {
+    $('nav-yoklama').addEventListener('click', () => switchTab('yoklama'));
+    $('nav-ayarlar').addEventListener('click', () => switchTab('ayarlar'));
+
+    $('btnDersEkle').addEventListener('click', dersEkle);
+    $('yeniDers').addEventListener('keydown', e => { if (e.key === 'Enter') dersEkle(); });
+
+    $('selDers').addEventListener('change', renderYoklamaListesi);
+    $('selHafta').addEventListener('change', renderYoklamaListesi);
+
+    $('btnYoklama').addEventListener('click', yoklamaBaslat);
+    $('btnDurdur').addEventListener('click', () => { yoklamaDurdur(); toast('Tarama durduruldu'); });
+
+    $('btnKimlikIptal').addEventListener('click', () => {
+      closeKimlikForm();
+      toast('Kart reddedildi');
+      yoklamaBaslat();
+    });
+
+    $('btnKimlikKaydet').addEventListener('click', () => {
+      if (!pendingCard) return;
+      const no = $('kidNo').value.trim();
+      const ad = $('kidAd').value.trim();
+      const soyad = $('kidSoyad').value.trim();
+      if (!no || !ad || !soyad) return toast('Tüm alanları doldurun');
+
+      const c = pendingCard;
+      ogrenci[c.dersId][c.uid] = { no: no, ad: ad, soyad: soyad };
+      yoklama[c.dersId][c.hafta][c.uid] = { no: no, ad: ad, soyad: soyad, ts: Date.now() };
+      persist();
+      renderYoklamaListesi();
+      closeKimlikForm();
+      toast(ad + ' ' + soyad + ' kaydedildi ve işaretlendi ✅');
+      yoklamaBaslat();
+    });
+  }
+
+  /* ===================== BAŞLAT ===================== */
+  function init() {
+    bind();
+    renderDersSecenekleri();
+    renderHaftalar();
+    renderYoklamaListesi();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
